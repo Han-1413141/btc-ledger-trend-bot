@@ -1,4 +1,4 @@
-# STRATEGY.md — BTC Ledger trend bot (v1)
+# STRATEGY.md — BTC Ledger trend bot (v2)
 
 Competition: `u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4`
 ("BTC Ledger: Trade 14 Assets, Keep the Most BTC").
@@ -21,9 +21,9 @@ a late entry costs a little upside; a missed exit costs the score twice
 - `EMA(12)` vs `EMA(48)` of closes (3h vs 12h), recomputed from the last
   12 / 48 closes.
 - `ret12`: close vs the close 12 candles ago; `ret24`: vs 24 candles ago.
-- **Enter** when `EMA(12) > EMA(48)` **and** `ret24 > +2.5%` **and**
-  `ret12 > 0`. All three must agree: a fast EMA above a slow one, a
-  six-hour gain of at least 2.5%, and a positive three-hour return.
+- **Enter** when `EMA(12) > EMA(48)` **and** `ret12 > +2.5%` **and**
+  `ret24 > 0`. All three must agree: a fast EMA above a slow one, a
+  three-hour gain of at least 2.5%, and a positive six-hour return.
 - **Exit (sell 100%)** when any of these fires:
   - `EMA(12) < EMA(48)` (trend turned), or
   - `ret12 < −0.6%` (short momentum reversed), or
@@ -35,7 +35,8 @@ a late entry costs a little upside; a missed exit costs the score twice
 - **Cooldown**: 8 steps (2h) after an exit before re-entering the same asset,
   so it does not buy the same dead-cat bounce twice.
 - **Tail**: no new entry in the last 12 steps (3h) — a buy there would fill
-  too late to pay for its 0.3% fee.
+  too late to pay for its 0.3% fee. Exits stay live to the last step: the
+  tail gate blocks entries only, never a stop or a reversal exit.
 - **Warmup**: no trade until 50 closes per asset (a full slow window).
 
 High, low and volume are ignored: high/low are information only in the
@@ -61,9 +62,19 @@ and reproduced independently with an exact Python replica of the engine
 
 | bot | score (pBTC) | final BTC | worst drawdown | trades |
 | --- | --- | --- | --- | --- |
-| this bot (v1) | 1,040,786,585,087 | 1.0651 | 2.28% | 10 |
+| this bot (v2) | 1,040,786,585,087 | 1.0651 | 2.28% | 10 |
 | kit momentum baseline | 620,892,344,722 | 0.7880 | 21.20% | 440 |
 | hold (never trades) | 1,000,000,000,000 | 1.0000 | 0% | 0 (no prize) |
+
+v2 changes vs v1 (mock-judge findings): the tail gate now blocks entries
+only — in v1 it also disabled exits in the last 12 steps, so a position held
+into the final 3 hours would have ridden a late crash to the forced
+liquidation. No exit fired in the practice window's last 12 steps, so v2's
+practice score is identical to v1's; the change is pure downside protection
+for the unseen final window. The entry description is also corrected: the
++2.5% threshold applies to the 12-candle return, with the 24-candle return
+only required to be positive (v1's doc had the two windows swapped; the code
+is unchanged).
 
 The practice window rose ~7–10% for all three assets vs BTC, so it was an
 uptrend window. The single-candle momentum baseline churns: it buys every up

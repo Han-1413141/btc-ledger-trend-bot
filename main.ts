@@ -1,4 +1,4 @@
-// BTC Ledger trend bot (v1).
+// BTC Ledger trend bot (v2).
 //
 // A per-asset trend follower on the 15-minute candles quoted in BTC. It only
 // buys a confirmed uptrend and only sells on a confirmed reversal or a stop,
@@ -13,13 +13,17 @@
 // Signals (per asset, closes only; high/low/volume are ignored):
 //   - EMA(12) vs EMA(48) of closes, recomputed from the last 12 / 48 closes.
 //   - ret12: the close vs the close 12 candles ago; ret24: vs 24 ago.
-//   - Enter when EMA(12) > EMA(48) and ret24 > +2.5% and ret12 > 0.
+//   - Enter when EMA(12) > EMA(48) and ret12 > +2.5% and ret24 > 0.
 //   - Exit when EMA(12) < EMA(48), or ret12 < -0.6%, or the close is 3%
 //     below the fill price, or 2.5% below the highest close since the fill.
 //   - Add 20% more when ret12 > +2% and the position is under 60% of holdings.
+//     (trendUp already requires ret12 > +2.5%, so this is the same bar.)
 //   - Size: 40% of total holdings on entry, 20% on an add-on; total exposure
-//     capped at 100% of holdings; no new entry in the last 12 steps (3 hours),
-//     when a fill would have no time to pay for its 0.3% fee.
+//     capped at 100%; no new entry in the last 12 steps (3 hours), when a
+//     fill would have no time to pay for its 0.3% fee. Exits stay live to
+//     the last step: the tail gate blocks entries only, never a stop or a
+//     reversal exit, so a position held into the final hours can still get
+//     out of a late crash instead of riding it to the forced liquidation.
 //
 // Bookkeeping: the bot tracks its own BTC balance, quantities, pending fills
 // and latest closes exactly, so it recomputes total holdings E the way the
@@ -185,8 +189,12 @@ function decide(line: string): object {
   if (s.qty > 0n && s.peak !== null && cl > s.peak) s.peak = cl;
 
   // Warmup: need a full slow window before any signal means anything.
-  // Tail: a buy in the last 3 hours fills too late to pay for its fee.
-  if (s.closes.length < SLOW + 2 || step >= TOTAL_STEPS - NO_TRADE_TAIL) return HOLD;
+  // (No position can exist during warmup, since entries need the same
+  // history, so exits need no warmup guard.)
+  if (s.closes.length < SLOW + 2) return HOLD;
+  // Tail: in the last 3 hours a buy would fill too late to pay for its fee,
+  // so no new entry or add-on — but exits stay live to the last step.
+  const tail = step >= TOTAL_STEPS - NO_TRADE_TAIL;
 
   const h = s.closes;
   const fast = ema(h.slice(-FAST), FAST);
@@ -209,7 +217,7 @@ function decide(line: string): object {
       return { action: 'sell', pct: 100 };
     }
     const heldVal = value(s.qty, cl);
-    if (trendUp && retFast > ADDON_RET && Number(heldVal) < (Number(E) * MAX_ASSET_PCT) / 100) {
+    if (!tail && trendUp && retFast > ADDON_RET && Number(heldVal) < (Number(E) * MAX_ASSET_PCT) / 100) {
       const want = (E * BigInt(ADDON_PCT)) / 100n;
       if (want <= btc - buysWaiting && want >= (E * 20n) / 100n) {
         s.pending = { side: 'buy', amount: want, t: tt };
@@ -220,7 +228,7 @@ function decide(line: string): object {
     return HOLD;
   }
 
-  if (trendUp && step >= s.coolUntil) {
+  if (!tail && trendUp && step >= s.coolUntil) {
     let posVal = 0n;
     for (const x of assets.values()) if (x.qty > 0n) posVal += value(x.qty, x.latest);
     if (Number(posVal) < (Number(E) * MAX_TOTAL_PCT) / 100) {
