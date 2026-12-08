@@ -1,4 +1,4 @@
-# STRATEGY.md — BTC Ledger trend bot (v3)
+# STRATEGY.md — BTC Ledger trend bot (v4)
 
 Competition: `u-elha-btc-ledger-trade-14-assets-keep-the-most-2f05f6c4`
 ("BTC Ledger: Trade 14 Assets, Keep the Most BTC").
@@ -48,12 +48,14 @@ a late entry costs a little upside; a missed exit costs the score twice
   1.7% of score, so v3 keeps only the stop live there.)
 - **Clear-the-bar fallback**: if no trade has filled by step 240 and an
   asset shows any positive short momentum with its fast EMA above its slow
-  one, take one minimum 20% position in it. An entry with no filled trade
-  ranks below every traded entry and takes no prize whatever its score, so
-  in a flat window this converts an ineligible ~1.0 into an eligible ~0.999
-  for about 0.1% of holdings in fees. It does not fire in a trending window
-  (the strict entry fires long before step 240) or in a downtrend where a
-  trade has already filled.
+  one, take one minimum 20% position in it. If that buy dies (the asset has
+  no candle at the next step), the fallback is retried on a later line
+  instead of being spent. An entry with no filled trade ranks below every
+  traded entry and takes no prize whatever its score, so in a flat window
+  this converts an ineligible ~1.0 into an eligible ~0.999 for about 0.1%
+  of holdings in fees. It does not fire in a trending window (the strict
+  entry fires long before step 240) or in a downtrend where a trade has
+  already filled.
 - **Warmup**: no trade until 50 closes per asset (a full slow window).
 
 High, low and volume are ignored: high/low are information only in the
@@ -84,18 +86,23 @@ the engine (same score to the pBTC):
 
 | bot | score (pBTC) | final BTC | worst drawdown | trades |
 | --- | --- | --- | --- | --- |
+| this bot (v4) | 1,040,786,585,087 | 1.0651 | 2.28% | 10 |
 | this bot (v3) | 1,040,786,585,087 | 1.0651 | 2.28% | 10 |
 | this bot (v1) | 1,040,786,585,087 | 1.0651 | 2.28% | 10 |
 | this bot (v2) | 1,023,076,452,209 | 1.0475 | 2.33% | 12 |
 | kit momentum baseline | 620,892,344,722 | 0.7880 | 21.20% | 440 |
 | hold (never trades) | 1,000,000,000,000 | 1.0000 | 0% | 0 (no prize) |
 
-v3 makes the exact same decisions as v1 on the practice window (identical
-action log), so it keeps v1's score while fixing v1's flaws: the tail gate
-no longer disables the stop in the last 12 steps, an add-on no longer
-loosens the trailing stop, and sells are booked at the replay's exact
-quantity. v2 scored lower because its tail momentum exits fired twice on
-noise in the final hours; v3 keeps only the stop live in the tail.
+v4 makes the exact same decisions as v1 and v3 on the practice window
+(identical action log). Its changes vs v3 are two small robustness fixes
+that never fire on the practice window: the fallback buy is retried if it
+dies for lack of a next candle, and a buy fill guards against a zero open.
+v3 made the exact same decisions as v1 on the practice window too, while
+fixing v1's flaws: the tail gate no longer disables the stop in the last 12
+steps, an add-on no longer loosens the trailing stop, and sells are booked
+at the replay's exact quantity. v2 scored lower because its tail momentum
+exits fired twice on noise in the final hours; v3/v4 keep only the stop
+live in the tail.
 
 The practice window rose ~7–10% for all three assets vs BTC, so it was an
 uptrend window. The single-candle momentum baseline churns: it buys every up

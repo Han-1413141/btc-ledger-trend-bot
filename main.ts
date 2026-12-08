@@ -1,4 +1,4 @@
-// BTC Ledger trend bot (v3).
+// BTC Ledger trend bot (v4).
 //
 // A per-asset trend follower on the 15-minute candles quoted in BTC. It only
 // buys a confirmed uptrend and only sells on a confirmed reversal or a stop,
@@ -87,6 +87,8 @@ interface Pending {
   /** A buy's spend in pBTC, or a sell's quantity. */
   amount: bigint;
   t: number;
+  /** True when this pending order is the clear-the-bar fallback buy. */
+  fallback?: boolean;
 }
 
 interface AssetState {
@@ -105,6 +107,7 @@ let step = -1;
 let t0: number | null = null;
 let filledTrades = 0; // filled orders of the bot's own
 let fallbackDone = false;
+let fallbackPending = false; // a fallback buy is waiting to fill
 
 function stateFor(asset: string): AssetState {
   let s = assets.get(asset);
@@ -177,13 +180,15 @@ function decide(line: string): object {
   if (pn !== null) {
     if (tt === pn.t + STEP_MS) {
       if (pn.side === 'buy') {
-        const q = (afterFee(pn.amount) * PBTC) / o;
+        // A zero open cannot come from the replay; treat it as a dead fill.
+        const q = o === 0n ? 0n : (afterFee(pn.amount) * PBTC) / o;
         if (q > 0n) {
           const opening = s.qty === 0n;
           btc -= pn.amount;
           s.qty += q;
           if (opening) s.peak = o;
           filledTrades += 1;
+          if (pn.fallback === true) fallbackDone = true;
         }
         buysWaiting -= pn.amount;
       } else {
@@ -196,6 +201,9 @@ function decide(line: string): object {
     } else if (pn.side === 'buy') {
       buysWaiting -= pn.amount;
     }
+    // The pending order has resolved (filled or died): a fallback buy that
+    // did not fill leaves fallbackDone false so it can retry.
+    if (pn.fallback === true) fallbackPending = false;
     s.pending = null;
   }
 
@@ -270,6 +278,7 @@ function decide(line: string): object {
   if (
     !tail &&
     !fallbackDone &&
+    !fallbackPending &&
     filledTrades === 0 &&
     step >= FALLBACK_STEP &&
     fast > slow &&
@@ -277,9 +286,9 @@ function decide(line: string): object {
   ) {
     const want = (E * BigInt(FALLBACK_PCT)) / 100n;
     if (want <= btc - buysWaiting) {
-      s.pending = { side: 'buy', amount: want, t: tt };
+      s.pending = { side: 'buy', amount: want, t: tt, fallback: true };
       buysWaiting += want;
-      fallbackDone = true;
+      fallbackPending = true;
       return { action: 'buy', pct: FALLBACK_PCT };
     }
   }
